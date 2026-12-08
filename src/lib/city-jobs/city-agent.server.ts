@@ -39,9 +39,9 @@ export interface CityAgentRun {
  * Roda logo depois da sincronização da base de vagas (`jobbase-sync.yml`),
  * quando as grafias novas acabaram de chegar.
  *
- * Sem failover para outro provedor de propósito (`maxProviderAttempts: 1`): o
- * operador escolheu o DeepSeek Flash para isto. Fora do ar, a rodada para e a
- * próxima tenta de novo.
+ * DeepSeek Flash permanece como provedor principal. Se estiver indisponível
+ * ou exceder o timeout, o roteador pode tentar o primeiro suplente autorizado
+ * da cadeia (Claude), respeitando as regras de residência de dados.
  */
 export async function runCityAgent(opts: { deadlineMs: number }): Promise<CityAgentRun> {
   const start = Date.now()
@@ -71,8 +71,9 @@ export async function runCityAgent(opts: { deadlineMs: number }): Promise<CityAg
   const totalPending = queue.reduce((n, q) => n + q.pending.length, 0)
 
   for (const { country, pending } of queue) {
-    // Cada chamada leva até ~15s; não começa uma que não termina no prazo.
-    if (Date.now() - start > opts.deadlineMs - 18_000) break
+    // Reserva 30s do prazo total: até 27s para primário + suplente e
+    // cerca de 3s para overhead/persistência antes do limite da rota.
+    if (Date.now() - start > opts.deadlineMs - 30_000) break
     const batch = pending.slice(0, CITY_AGENT_BATCH)
     const index = await loadCityIndex(country)
     const targets = index.slice(0, CITY_AGENT_TARGETS).map((c) => ({ slug: c.slug, name: c.name }))
@@ -91,8 +92,10 @@ export async function runCityAgent(opts: { deadlineMs: number }): Promise<CityAg
         disableThinking: true,
         internal: true,
         modelOverride: CITY_AGENT_MODEL,
-        maxProviderAttempts: 1,
-        timeBudgetMs: 15_000,
+        // DeepSeek continua primário; o Claude é o primeiro suplente da cadeia.
+        maxProviderAttempts: 2,
+        // 27s comportam duas tentativas de 12s + 3s de overhead do roteador.
+        timeBudgetMs: 27_000,
       })
       run.costUsd += ai.costUsd ?? 0
       run.countries++
