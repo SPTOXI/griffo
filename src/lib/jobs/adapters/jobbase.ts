@@ -28,15 +28,18 @@
  * Descoberta ampla, sem contrato de "isto é o catálogo inteiro de uma
  * empresa só" — por isso `closesByAbsence: false`, como na Adzuna/Gupy.
  *
- * ## `status` não é confiável
+ * ## `status` e encerramento
  *
- * Documentado pelo operador: o campo `status` do JobBase é sempre `'open'`
- * hoje, porque nada no pipeline deles marca vaga como fechada ainda. Ainda
- * assim o filtro `status=eq.open` fica na consulta — inofensivo agora, e
- * correto no dia em que o JobBase passar a preencher `'expired'`/`'removed'`
- * de verdade: dali para frente essas linhas somem da resposta sem que este
- * adapter precise mudar. O que este adapter NUNCA faz é usar ausência para
- * fechar vaga — isso é o que `closesByAbsence: false` impede, no §12.
+ * O JobBase marca `expired` quando uma coleta confiável confirma que a vaga
+ * saiu da origem, respeitando a trava de sucesso por fonte. O adapter continua
+ * lendo apenas `status=eq.open` para importar oportunidades ativas. O fluxo
+ * de sincronização separado (`jobbase-sync`) consulta `status=neq.open` e
+ * fecha no Griffo apenas as chaves que o JobBase declarou encerradas.
+ *
+ * Este adapter NUNCA usa ausência de uma página para fechar vaga — é isso que
+ * `closesByAbsence: false` impede, no §12. O JobBase conserva as chaves
+ * encerradas por 180 dias após `last_seen_at`, para dar margem à sincronização
+ * e recuperação do Griffo antes da retenção definitiva.
  *
  * ## Data de publicação
  *
@@ -69,8 +72,8 @@
  *    variadas. O mapeamento para `remoteType` já trata isso como caminho
  *    normal, não exceção.
  *
- * `status` só apareceu como `"open"` na amostra, confirmando o aviso do
- * operador.
+ * Na amostra de 26/08/2026, `status` só apareceu como `"open"`; o pipeline
+ * passou a expirar vagas após a implantação da regra de coleta bem-sucedida.
  */
 
 import type { CollectContext, CollectResult, JobSourceAdapter, JobSourceDescriptor } from '../adapter'
